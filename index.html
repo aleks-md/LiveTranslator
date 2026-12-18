@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b3d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Dolmetscher</title>
+<style>
+:root{--g:#0b3d2e;--y:#ffd84a;--w:#fff;--ink:#101418}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:17px/1.4 system-ui,-apple-system,sans-serif;background:var(--g);color:var(--w);display:flex;flex-direction:column;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden}
+.half{flex:1;display:flex;flex-direction:column;padding:14px;gap:10px;min-height:0}
+#them{transform:rotate(180deg);background:#fff;color:var(--ink)}
+.bar{display:flex;gap:8px;align-items:center}
+select{flex:1;font:inherit;font-size:16px;padding:10px;border-radius:12px;border:2px solid currentColor;background:transparent;color:inherit}
+#them select{border-color:#ccc}
+.out{flex:1;overflow:auto;font-size:clamp(22px,6vw,30px);font-weight:600;line-height:1.25}
+.out small{display:block;font-size:15px;font-weight:400;opacity:.65;margin-top:6px}
+.mic{width:100%;min-height:64px;border:0;border-radius:18px;font:700 18px system-ui;background:var(--y);color:var(--ink)}
+#them .mic{background:var(--g);color:#fff}
+.mic.on{background:#e5484d;color:#fff}
+.mid{display:flex;gap:8px;padding:8px 14px;background:#082c21}
+.mid input{flex:1;font-size:16px;padding:10px;border-radius:12px;border:0}
+.mid button{border:0;border-radius:12px;padding:0 14px;font:600 15px system-ui;background:var(--y);color:var(--ink);min-height:44px}
+#st{font-size:13px;text-align:center;opacity:.75;padding:2px 8px}
+.ico{background:none;border:2px solid currentColor;color:inherit;border-radius:12px;min-width:48px;min-height:44px;font-size:18px}
+#them .ico{border-color:#ccc}
+</style>
+</head>
+<body>
+<section class="half" id="them">
+  <div class="bar"><select id="langThem" aria-label="Sprache Gegenüber"></select><button class="ico" id="repThem" aria-label="Wiederholen">↻</button></div>
+  <div class="out" id="outThem">Tippe unten auf das Mikrofon und sprich.</div>
+  <button class="mic" id="micThem">🎤 Sprechen</button>
+</section>
+<div class="mid">
+  <input id="txt" placeholder="Text tippen – Sprache wird erkannt" aria-label="Text">
+  <button id="go">Übersetzen</button>
+</div>
+<div id="st"></div>
+<section class="half" id="me">
+  <div class="bar"><select id="langMe" aria-label="Meine Sprache"></select><button class="ico" id="repMe" aria-label="Wiederholen">↻</button></div>
+  <div class="out" id="outMe">Tippe auf „Sprechen“ und rede Deutsch. Dein Gegenüber benutzt die obere Hälfte.</div>
+  <button class="mic" id="micMe">🎤 Sprechen</button>
+</section>
+
+<script type="module">
+// Sprachen: [Code für Übersetzung, Code für Sprache, Name, franc-Code]
+const L=[["de","de-DE","Deutsch","deu"],["en","en-US","English","eng"],["es","es-ES","Español","spa"],["fr","fr-FR","Français","fra"],
+["it","it-IT","Italiano","ita"],["pt","pt-PT","Português","por"],["tr","tr-TR","Türkçe","tur"],["pl","pl-PL","Polski","pol"],
+["ru","ru-RU","Русский","rus"],["uk","uk-UA","Українська","ukr"],["ar","ar-SA","العربية","arb"],["nl","nl-NL","Nederlands","nld"],
+["el","el-GR","Ελληνικά","ell"],["ro","ro-RO","Română","ron"],["hr","hr-HR","Hrvatski","hrv"],["sr","sr-RS","Srpski","srp"],
+["cs","cs-CZ","Čeština","ces"],["hu","hu-HU","Magyar","hun"],["bg","bg-BG","Български","bul"],["sq","sq-AL","Shqip","als"],
+["fa","fa-IR","فارسی","pes"],["hi","hi-IN","हिन्दी","hin"],["zh-CN","zh-CN","中文","cmn"],["ja","ja-JP","日本語","jpn"],
+["ko","ko-KR","한국어","kor"],["vi","vi-VN","Tiếng Việt","vie"],["th","th-TH","ไทย","tha"],["sv","sv-SE","Svenska","swe"],
+["da","da-DK","Dansk","dan"],["no","nb-NO","Norsk","nob"],["fi","fi-FI","Suomi","fin"]];
+const $=i=>document.getElementById(i), get=c=>L.find(l=>l[0]===c)||L[0];
+const store={g(k,d){try{return localStorage.getItem(k)||d}catch{return d}},s(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const opts=L.map(l=>`<option value="${l[0]}">${l[2]}</option>`).join("");
+$("langMe").innerHTML=opts;$("langThem").innerHTML=opts;
+$("langMe").value=store.g("me","de");$("langThem").value=store.g("them","en");
+$("langMe").onchange=e=>store.s("me",e.target.value);$("langThem").onchange=e=>store.s("them",e.target.value);
+const st=t=>$("st").textContent=t;
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// Übersetzung über MyMemory (kostenlos, ohne Schlüssel)
+async function translate(text,from,to){
+  const u=`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${from}|${to}`;
+  const r=await fetch(u);const j=await r.json();
+  if(j.responseStatus!==200&&j.responseStatus!=="200")throw new Error(j.responseDetails||"Übersetzung fehlgeschlagen");
+  const t=document.createElement("textarea");t.innerHTML=j.responseData.translatedText;return t.value;
+}
+// Vorlesen
+function speak(text,code){
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=get(code)[1];
+  const v=speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(u.lang.slice(0,2)));if(v)u.voice=v;speechSynthesis.speak(u)}catch{}
+}
+const last={me:null,them:null};
+// who = wer gesprochen hat; Ergebnis erscheint bei der anderen Hälfte groß
+async function run(text,who){
+  const from=who==="me"?$("langMe").value:$("langThem").value, to=who==="me"?$("langThem").value:$("langMe").value;
+  const own=who==="me"?"outMe":"outThem", other=who==="me"?"outThem":"outMe";
+  $(own).innerHTML=`${esc(text)}<small>wird übersetzt …</small>`;st("");
+  try{
+    const tr=from===to?text:await translate(text,from,to);
+    $(other).innerHTML=`${esc(tr)}<small>${esc(text)}</small>`;
+    $(own).innerHTML=`${esc(text)}<small>→ ${esc(tr)}</small>`;
+    last[who==="me"?"them":"me"]=[tr,to];speak(tr,to);
+  }catch(e){st("Fehler: "+e.message+" – Internetverbindung prüfen.")}
+}
+$("repMe").onclick=()=>last.me&&speak(...last.me);$("repThem").onclick=()=>last.them&&speak(...last.them);
+
+// Spracherkennung (Mikrofon)
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+function listen(who){
+  if(!SR){st("Dieser Browser kann nicht zuhören. Nutze Chrome (Android) oder Safari (iPhone) – oder tippe den Text.");return}
+  const btn=$(who==="me"?"micMe":"micThem");
+  if(rec){rec.stop();return}
+  speechSynthesis.cancel();
+  rec=new SR();rec.lang=get(who==="me"?$("langMe").value:$("langThem").value)[1];
+  rec.interimResults=true;rec.continuous=false;let final="";
+  const box=$(who==="me"?"outMe":"outThem");
+  btn.classList.add("on");btn.textContent="■ Stopp";
+  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;final=t;box.innerHTML=`${esc(t)}<small>hört zu …</small>`};
+  rec.onerror=e=>st(e.error==="not-allowed"?"Mikrofon nicht erlaubt – in den Browser-Einstellungen freigeben.":"Mikrofon: "+e.error);
+  rec.onend=()=>{btn.classList.remove("on");btn.textContent="🎤 Sprechen";rec=null;if(final.trim())run(final.trim(),who)};
+  try{rec.start()}catch(e){st(e.message);rec=null}
+}
+$("micMe").onclick=()=>listen("me");$("micThem").onclick=()=>listen("them");
+
+// Getippter Text: Sprache automatisch erkennen
+let franc=null;
+import("https://cdn.jsdelivr.net/npm/franc-min@6.2.0/+esm").then(m=>franc=m.franc).catch(()=>{});
+async function typed(){
+  const t=$("txt").value.trim();if(!t)return;$("txt").value="";
+  let code=null;
+  if(franc){const f=franc(t,{minLength:3,only:L.map(l=>l[3])});code=(L.find(l=>l[3]===f)||[])[0]}
+  if(code&&code!==$("langMe").value){$("langThem").value=code;store.s("them",code);st("Erkannt: "+get(code)[2]);run(t,"them")}
+  else run(t,"me");
+}
+$("go").onclick=typed;$("txt").addEventListener("keydown",e=>{if(e.key==="Enter")typed()});
+speechSynthesis?.getVoices();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
